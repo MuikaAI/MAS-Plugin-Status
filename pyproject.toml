@@ -1,18 +1,17 @@
 [project]
-name = "muicebot-plugin-status"
-description = "基于 nonebot_plugin_htmlrender 的 Muicebot 状态插件"
+name = "mas-plugin-status"
+description = "现代化的 Muika-After-Story 状态查看插件，支持服务器状态、模型用量查询"
 dynamic = ["version"]
 readme = "README.md"
 dependencies = [
-    "jinja2>=3.1.6",
-    "muicebot>=1.0.0",
-    "nonebot2>=2.4.1",
-    "nonebot_plugin_alconna>=0.54.2",
-    "nonebot-plugin-htmlrender>=0.6.5",
-    "nonebot_plugin_orm>=0.7.7",
+    "arclet-alconna>=1.8.0",
+    "muika-after-story>=1.4.0",
     "psutil>=7.0.0",
     "pydantic>=2.10.5",
+    "pydantic-settings>=2.0.0",
+    "playwright>=1.50.0",
     "py-cpuinfo>=9.0.0",
+    "sqlalchemy>=2.0.0",
 ]
 authors = [
     { name = "Moemu", email = "i@snowy.moe" },

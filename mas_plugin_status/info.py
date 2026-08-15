@@ -3,18 +3,17 @@ import os
 import platform
 import time
 from datetime import datetime, timedelta
+from typing import Optional
 
 import cpuinfo
 import psutil
-from muicebot.muice import Muice
-from muicebot.utils.utils import get_version
-from nonebot import __version__, get_bot, get_driver
-from nonebot_plugin_orm import async_scoped_session
+from muika.core.loop import Muika
+from muika.database.crud import Usage, UsageORM
+from muika.utils.utils import get_version
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from .config import plugin_config
 
-muice = Muice()
-driver = get_driver()
 START_TIME = time.time()
 
 
@@ -104,20 +103,34 @@ def get_disk_usage():
     return f"{used:.1f}/{total:.0f} GB"
 
 
-async def get_token_usage(session: async_scoped_session) -> str:
+def _calc_usage(usages: list[Usage], model_name: Optional[str] = None) -> Usage:
+    total_usage = Usage()
+
+    total_usage.input_tokens = 0
+    total_usage.cached_tokens = 0
+    total_usage.output_tokens = 0
+
+    for u in usages:
+        if not model_name or (model_name and u.model == model_name):
+            total_usage.input_tokens += u.input_tokens
+            total_usage.cached_tokens += u.cached_tokens
+            total_usage.output_tokens += u.output_tokens
+
+    return total_usage
+
+
+async def get_token_usage(
+    session: AsyncSession, model_name: Optional[str] = None
+) -> str:
     """
     获取 token 用量信息
     """
-    today_count, total_count = await muice.database.get_model_usage(session)
-    return f"{today_count} tokens (总 {total_count} tokens)"
-
-
-async def get_conv_count(session: async_scoped_session) -> str:
-    """
-    获取总对话次数
-    """
-    today_count, total_count = await muice.database.get_conv_count(session)
-    return f"{today_count} 次 (总 {total_count} 次)"
+    today_counts = await UsageORM.get_usage_records(session, days=1)
+    today_count = _calc_usage(today_counts, model_name)
+    return (
+        f"↑ {today_count.input_tokens:,} ↓ {today_count.output_tokens:,}"
+        f" 缓存命中: {today_count.cached_tokens / today_count.input_tokens:.1%}"
+    )
 
 
 def _format_speed(bps):
@@ -155,18 +168,17 @@ async def get_network_recv() -> str:
     return _format_speed(download_speed)
 
 
-async def get_info(session: async_scoped_session) -> dict:
-    model_name = muice.model_config.model_name or "Unknown"
+async def get_info(session: AsyncSession, muika: Muika) -> dict:
+    model_config = muika.brain.model.config
     return {
         "avatar": plugin_config.avatar_url,
-        "background": plugin_config.backgroud_url,
+        "background": plugin_config.background_url,
         "nickname": plugin_config.nickname,
-        "adapter": get_bot().adapter.get_name(),
         "run_time": get_run_time(),
-        "model_name": model_name,
-        "model": f"{model_name} {'(多模态)' if muice.model_config.multimodal else ''}",
-        "loader": muice.model_config.loader or "(未加载)",
-        "count": await get_conv_count(session),
+        "model_name": model_config.model_name,
+        "model": f"{model_config.model_name} {'(多模态)' if model_config.multimodal else ''}",
+        "loader": model_config.provider,
+        "session": f"{len(muika.memory.recent_turns)} / {muika.memory.recent_turns.maxlen}",
         "tokens": await get_token_usage(session),
         "system": get_system_info(),
         "cpu": get_cpu_info(),
@@ -176,7 +188,6 @@ async def get_info(session: async_scoped_session) -> dict:
         "memory_usage": get_memory_percent(),
         "network_send": await get_network_send(),
         "network_recv": await get_network_recv(),
-        "nb_version": __version__,
         "version": get_version()[:10],
         "time": datetime.strftime(datetime.now(), "%Y.%m.%d %H:%M:%S"),
     }
