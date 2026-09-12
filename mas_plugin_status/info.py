@@ -9,6 +9,8 @@ import cpuinfo
 import psutil
 from muika.core.loop import Muika
 from muika.database.crud import Usage, UsageORM
+from muika.llm import ModelRequest
+from muika.llm.context import request_tokens
 from muika.utils.utils import get_version
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -119,6 +121,14 @@ def _calc_usage(usages: list[Usage], model_name: Optional[str] = None) -> Usage:
     return total_usage
 
 
+def _format_tokens(tokens: int) -> str:
+    """按千进位显示 token 数，最多保留两位小数。"""
+    for divisor, unit in ((1_000_000_000, "B"), (1_000_000, "M"), (1_000, "K")):
+        if tokens >= divisor:
+            return f"{tokens / divisor:.2f}".rstrip("0").rstrip(".") + unit
+    return str(tokens)
+
+
 async def get_token_usage(
     session: AsyncSession, model_name: Optional[str] = None
 ) -> str:
@@ -127,9 +137,14 @@ async def get_token_usage(
     """
     today_counts = await UsageORM.get_usage_records(session, days=1)
     today_count = _calc_usage(today_counts, model_name)
+    cached_rate = (
+        today_count.cached_tokens / today_count.input_tokens
+        if today_count.input_tokens
+        else 0
+    )
     return (
-        f"↑ {today_count.input_tokens:,} ↓ {today_count.output_tokens:,}"
-        f" 缓存命中: {today_count.cached_tokens / today_count.input_tokens:.1%}"
+        f"↑ {_format_tokens(today_count.input_tokens)} ↓ {_format_tokens(today_count.output_tokens)}"
+        f" Cache: {cached_rate:.1%}"
     )
 
 
@@ -168,6 +183,18 @@ async def get_network_recv() -> str:
     return _format_speed(download_speed)
 
 
+def get_context_usage(muika: Muika) -> str:
+    """估算会话正文、附件和工作摘要占当前模型总窗口的比例。"""
+    context_window = muika.brain.model.config.context_window
+    request = ModelRequest(
+        prompt="",
+        history=muika.memory.recent_turns,
+        system=muika.memory.snapshot.working_summary,
+    )
+    used = request_tokens(request) - request_tokens(ModelRequest(prompt=""))
+    return f"{_format_tokens(used)} / {_format_tokens(context_window)} ({used / context_window:.1%})"
+
+
 async def get_info(session: AsyncSession, muika: Muika) -> dict:
     model_config = muika.brain.model.config
     return {
@@ -178,7 +205,7 @@ async def get_info(session: AsyncSession, muika: Muika) -> dict:
         "model_name": model_config.model_name,
         "model": f"{model_config.model_name} {'(多模态)' if model_config.multimodal else ''}",
         "loader": model_config.provider,
-        "session": f"{len(muika.memory.recent_turns)} / {muika.memory.recent_turns.maxlen}",
+        "session": get_context_usage(muika),
         "tokens": await get_token_usage(session),
         "system": get_system_info(),
         "cpu": get_cpu_info(),
