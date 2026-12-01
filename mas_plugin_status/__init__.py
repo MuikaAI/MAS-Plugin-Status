@@ -9,7 +9,7 @@ from .config import StatusConfig, plugin_config
 from .info import get_info
 from .render import render_status
 
-__meta__ = PluginMetadata(
+metadata = PluginMetadata(
     name="Muika 状态",
     description="查看 Muika 核心、模型和系统状态",
     usage=".status",

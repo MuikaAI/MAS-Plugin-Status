@@ -1,5 +1,5 @@
 arclet-alconna>=1.8.0
-muika-after-story>=1.0.0
+muika-after-story>=1.5.2
 psutil>=7.0.0
 pydantic>=2.10.5
 pydantic-settings>=2.0.0
